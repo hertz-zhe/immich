@@ -53,6 +53,7 @@ ios/fastlane/report.xml
 # Isar
 default.isar
 default.isar.lock
+*.isar-lck
 libisar.so
 
 # FVM Version
