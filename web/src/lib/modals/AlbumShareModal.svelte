@@ -33,6 +33,8 @@
     { title: $t('remove_user'), value: 'none' },
   ];
 
+  const defaultRole: AlbumUserRole = AlbumUserRole.Viewer;
+
   let sharedLinks: SharedLinkResponseDto[] = $state([]);
   onMount(async () => {
     sharedLinks = await getAllSharedLinks({ albumId: album.id });
@@ -51,7 +53,7 @@
     if (Object.keys(selectedUsers).includes(user.id)) {
       delete selectedUsers[user.id];
     } else {
-      selectedUsers[user.id] = { user, role: AlbumUserRole.Editor };
+      selectedUsers[user.id] = { user, role: defaultRole };
     }
   };
 
@@ -92,6 +94,7 @@
                 <Dropdown
                   title={$t('role')}
                   options={roleOptions}
+                  selectedOption={roleOptions.find((option) => option.value === defaultRole)}
                   render={({ title, icon }) => ({ title, icon })}
                   onSelect={({ value }) => handleChangeRole(user, value)}
                 />
