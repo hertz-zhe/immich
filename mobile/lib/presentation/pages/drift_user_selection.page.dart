@@ -11,6 +11,7 @@ import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_user_bottom_sheet.dart';
 
 // TODO: Refactor this provider when we have user provider/service/repository pattern in place
 final driftUsersProvider = FutureProvider.autoDispose<List<UserDto>>((ref) async {
@@ -50,37 +51,87 @@ class DriftUserSelectionPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<UserDto>> suggestedShareUsers = ref.watch(driftUsersProvider);
-    final sharedUsersList = useState<Set<UserDto>>({});
+    final sharedUsersList = useState<Map<String, ({UserDto user, AlbumUserRole role})>>({});
 
     addNewUsersHandler() {
-      context.maybePop(sharedUsersList.value.map((e) => e.id).toList());
+      context.maybePop(sharedUsersList.value.values.map((e) => (userId: e.user.id, role: e.role)).toList());
     }
 
-    buildTileIcon(UserDto user) {
-      if (sharedUsersList.value.contains(user)) {
-        return CircleAvatar(backgroundColor: context.primaryColor, child: const Icon(Icons.check_rounded, size: 25));
-      } else {
-        return UserCircleAvatar(user: user);
-      }
+    void onRoleSelected(UserDto user, AlbumUserRole role) {
+      final newMap = Map<String, ({UserDto user, AlbumUserRole role})>.from(sharedUsersList.value);
+      newMap[user.id] = (user: user, role: role);
+      sharedUsersList.value = newMap;
     }
 
-    buildUserList(List<UserDto> users) {
-      List<Widget> usersChip = [];
+    void onRemoveUser(UserDto user) {
+      final newMap = Map<String, ({UserDto user, AlbumUserRole role})>.from(sharedUsersList.value);
+      newMap.remove(user.id);
+      sharedUsersList.value = newMap;
+    }
 
-      for (var user in sharedUsersList.value) {
-        usersChip.add(
+    void onAddUser(UserDto user) {
+      final newMap = Map<String, ({UserDto user, AlbumUserRole role})>.from(sharedUsersList.value);
+      newMap[user.id] = (user: user, role: AlbumUserRole.viewer);
+      sharedUsersList.value = newMap;
+    }
+
+    void showRoleSelectionBottomSheet(UserDto user) {
+      final currentRole = sharedUsersList.value[user.id]?.role ?? AlbumUserRole.viewer;
+
+      showModalBottomSheet(
+        context: context,
+        builder: (context) {
+          return AlbumUserBottomSheet(
+            user: user,
+            currentRole: currentRole,
+            onRoleSelected: (role) => onRoleSelected(user, role),
+            onRemove: onRemoveUser,
+            isOwner: true,
+          );
+        },
+      );
+    }
+
+    Widget buildSelectedUserList() {
+      if (sharedUsersList.value.isEmpty) return const SizedBox.shrink();
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8.0),
-            child: Chip(
-              backgroundColor: context.primaryColor.withValues(alpha: 0.15),
-              label: Text(user.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            padding: const EdgeInsets.all(16.0),
+            child: Text(
+              'selected'.tr(),
+              style: const TextStyle(fontSize: 14, color: Colors.grey, fontWeight: FontWeight.bold),
             ),
           ),
-        );
-      }
-      return ListView(
+          ...sharedUsersList.value.values.map((entry) {
+            return ListTile(
+              leading: UserCircleAvatar(user: entry.user),
+              title: Text(entry.user.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              subtitle: Text(entry.user.email, style: const TextStyle(fontSize: 12)),
+              trailing: TextButton.icon(
+                onPressed: () => showRoleSelectionBottomSheet(entry.user),
+                icon: Icon(
+                  entry.role == AlbumUserRole.editor ? Icons.edit_rounded : Icons.visibility_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  entry.role == AlbumUserRole.editor ? 'role_editor'.tr() : 'role_viewer'.tr(),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            );
+          }),
+          const Divider(),
+        ],
+      );
+    }
+
+    Widget buildSuggestionsList(List<UserDto> users) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(children: [...usersChip]),
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: Text(
@@ -88,27 +139,36 @@ class DriftUserSelectionPage extends HookConsumerWidget {
               style: const TextStyle(fontSize: 14, color: Colors.grey, fontWeight: FontWeight.bold),
             ),
           ),
+          if (users.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              child: Text('album_share_no_users'.tr(), style: const TextStyle(fontSize: 14)),
+            ),
           ListView.builder(
             primary: false,
             shrinkWrap: true,
-            itemBuilder: ((context, index) {
+            itemCount: users.length,
+            itemBuilder: (context, index) {
+              final user = users[index];
+              final isSelected = sharedUsersList.value.containsKey(user.id);
               return ListTile(
-                leading: buildTileIcon(users[index]),
-                dense: true,
-                title: Text(users[index].name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                subtitle: Text(users[index].email, style: const TextStyle(fontSize: 12)),
+                leading: isSelected
+                    ? CircleAvatar(
+                        backgroundColor: context.primaryColor,
+                        child: const Icon(Icons.check_rounded, size: 25),
+                      )
+                    : UserCircleAvatar(user: user),
+                title: Text(user.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                subtitle: Text(user.email, style: const TextStyle(fontSize: 12)),
                 onTap: () {
-                  if (sharedUsersList.value.contains(users[index])) {
-                    sharedUsersList.value = sharedUsersList.value
-                        .where((selectedUser) => selectedUser.id != users[index].id)
-                        .toSet();
+                  if (isSelected) {
+                    onRemoveUser(user);
                   } else {
-                    sharedUsersList.value = {...sharedUsersList.value, users[index]};
+                    onAddUser(user);
                   }
                 },
               );
-            }),
-            itemCount: users.length,
+            },
           ),
         ],
       );
@@ -141,16 +201,16 @@ class DriftUserSelectionPage extends HookConsumerWidget {
             data: (albumSharedUsers) {
               // Filter out users that are already shared with this album and the owner
               final filteredUsers = users.where((user) {
-                return !albumSharedUsers.any((sharedUser) => sharedUser.id == user.id) && user.id != album.ownerId;
+                return !albumSharedUsers.any((sharedUser) => sharedUser.$1.id == user.id) && user.id != album.ownerId;
               }).toList();
 
-              return buildUserList(filteredUsers);
+              return ListView(children: [buildSelectedUserList(), buildSuggestionsList(filteredUsers)]);
             },
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, stack) {
               // If we can't load shared users, just filter out the owner
               final filteredUsers = users.where((user) => user.id != album.ownerId).toList();
-              return buildUserList(filteredUsers);
+              return ListView(children: [buildSelectedUserList(), buildSuggestionsList(filteredUsers)]);
             },
           );
         },

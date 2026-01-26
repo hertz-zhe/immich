@@ -18,6 +18,7 @@ import 'package:immich_mobile/providers/infrastructure/current_album.provider.da
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_user_bottom_sheet.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
 
@@ -33,14 +34,42 @@ class DriftAlbumOptionsPage extends HookConsumerWidget {
     final activityEnabled = useState(album.isActivityEnabled);
     final isOwner = album.ownerId == userId;
 
+    String roleLabel(AlbumUserRole role) {
+      return role == AlbumUserRole.editor ? "role_editor".t(context: context) : "role_viewer".t(context: context);
+    }
+
+    void showRoleUpdatedMessage(UserDto user, AlbumUserRole newRole) {
+      ImmichToast.show(
+        context: context,
+        msg: "shared_album_section_people_role_updated".t(
+          context: context,
+          args: {'name': user.name, 'role': roleLabel(newRole)},
+        ),
+        toastType: ToastType.success,
+      );
+    }
+
     void showErrorMessage() {
-      context.pop();
       ImmichToast.show(
         context: context,
         msg: "shared_album_section_people_action_error".t(context: context),
         toastType: ToastType.error,
         gravity: ToastGravity.BOTTOM,
       );
+    }
+
+    void updateUserRole(UserDto user, AlbumUserRole newRole) async {
+      try {
+        await ref.read(remoteAlbumProvider.notifier).updateUserRole(album.id, user.id, newRole);
+        ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
+        showRoleUpdatedMessage(user, newRole);
+      } catch (e) {
+        ImmichToast.show(
+          context: context,
+          msg: "shared_album_update_role_error".t(context: context),
+          toastType: ToastType.error,
+        );
+      }
     }
 
     void leaveAlbum() async {
@@ -56,27 +85,32 @@ class DriftAlbumOptionsPage extends HookConsumerWidget {
       try {
         await ref.read(remoteAlbumProvider.notifier).removeUser(album.id, user.id);
         ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
+        ImmichToast.show(
+          context: context,
+          msg: "user_removed".t(context: context),
+          toastType: ToastType.success,
+        );
       } catch (_) {
         showErrorMessage();
       }
-
-      context.pop();
     }
 
     Future<void> addUsers() async {
-      final newUsers = await context.pushRoute<List<String>>(DriftUserSelectionRoute(album: album));
+      final usersWithRole = await context.pushRoute<List<({String userId, AlbumUserRole role})>>(
+        DriftUserSelectionRoute(album: album),
+      );
 
-      if (newUsers == null || newUsers.isEmpty) {
+      if (usersWithRole == null || usersWithRole.isEmpty) {
         return;
       }
 
       try {
-        await ref.read(remoteAlbumProvider.notifier).addUsers(album.id, newUsers);
+        await ref.read(remoteAlbumProvider.notifier).addUsersWithRole(albumId: album.id, users: usersWithRole);
 
-        if (newUsers.isNotEmpty) {
+        if (usersWithRole.isNotEmpty) {
           ImmichToast.show(
             context: context,
-            msg: "users_added_to_album_count".t(context: context, args: {'count': newUsers.length}),
+            msg: "users_added_to_album_count".t(context: context, args: {'count': usersWithRole.length}),
             toastType: ToastType.success,
           );
         }
@@ -91,39 +125,27 @@ class DriftAlbumOptionsPage extends HookConsumerWidget {
       }
     }
 
-    void handleUserClick(UserDto user) {
-      var actions = [];
-
-      if (user.id == userId) {
-        actions = [
-          ListTile(
-            leading: const Icon(Icons.exit_to_app_rounded),
-            title: const Text("leave_album").t(context: context),
-            onTap: leaveAlbum,
-          ),
-        ];
-      }
-
-      if (isOwner) {
-        actions = [
-          ListTile(
-            leading: const Icon(Icons.person_remove_rounded),
-            title: const Text("remove_user").t(context: context),
-            onTap: () => removeUserFromAlbum(user),
-          ),
-        ];
-      }
-
+    void handleUserClick(UserDto user, AlbumUserRole role) {
       showModalBottomSheet(
         backgroundColor: context.colorScheme.surfaceContainer,
         isScrollControlled: false,
         context: context,
         builder: (context) {
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 24.0),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [...actions]),
-            ),
+          return AlbumUserBottomSheet(
+            user: user,
+            currentRole: role,
+            isOwner: isOwner,
+            isCurrentUser: user.id == userId,
+            onRoleSelected: (newRole) async {
+              updateUserRole(user, newRole);
+            },
+            onRemove: (user) {
+              if (user.id == userId) {
+                leaveAlbum();
+              } else {
+                removeUserFromAlbum(user);
+              }
+            },
           );
         },
       );
@@ -167,13 +189,30 @@ class DriftAlbumOptionsPage extends HookConsumerWidget {
           shrinkWrap: true,
           itemCount: sharedUsers.length,
           itemBuilder: (context, index) {
-            final user = sharedUsers[index];
+            final (user, role) = sharedUsers[index];
+            final isEditor = role == AlbumUserRole.editor;
             return ListTile(
               leading: UserCircleAvatar(user: user, radius: 22),
-              title: Text(user.name, style: const TextStyle(fontWeight: FontWeight.w500)),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      user.name,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    isEditor ? Icons.edit_rounded : Icons.visibility_rounded,
+                    size: 16,
+                    color: context.colorScheme.onSurfaceSecondary,
+                  ),
+                ],
+              ),
               subtitle: Text(user.email, style: TextStyle(color: context.colorScheme.onSurfaceSecondary)),
               trailing: userId == user.id || isOwner ? const Icon(Icons.more_horiz_rounded) : const SizedBox(),
-              onTap: userId == user.id || isOwner ? () => handleUserClick(user) : null,
+              onTap: userId == user.id || isOwner ? () => handleUserClick(user, role) : null,
             );
           },
         ),

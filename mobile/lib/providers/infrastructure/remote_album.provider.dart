@@ -152,6 +152,18 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return _remoteAlbumService.addUsers(albumId: albumId, userIds: userIds);
   }
 
+  // Future<void> addUsersWithRole(String albumId, List<({String userId, AlbumUserRole role})> users) async {
+  Future<void> addUsersWithRole({
+    required String albumId,
+    required List<({String userId, AlbumUserRole role})> users,
+  }) async {
+    return _remoteAlbumService.addUsersWithRole(albumId: albumId, users: users);
+  }
+
+  Future<void> updateUserRole(String albumId, String userId, AlbumUserRole role) async {
+    return _remoteAlbumService.updateUserRole(albumId, userId, role);
+  }
+
   Future<void> removeUser(String albumId, String userId) {
     return _remoteAlbumService.removeUser(albumId, userId: userId);
   }
@@ -173,9 +185,12 @@ final remoteAlbumDateRangeProvider = FutureProvider.family<(DateTime, DateTime),
   return service.getDateRange(albumId);
 });
 
-final remoteAlbumSharedUsersProvider = FutureProvider.autoDispose.family<List<UserDto>, String>((ref, albumId) async {
+final remoteAlbumSharedUsersProvider = FutureProvider.autoDispose.family<List<(UserDto, AlbumUserRole)>, String>((
+  ref,
+  albumId,
+) async {
   final link = ref.keepAlive();
   ref.onDispose(() => link.close());
   final service = ref.watch(remoteAlbumServiceProvider);
-  return service.getSharedUsers(albumId);
+  return service.getSharedUsersWithRole(albumId);
 });

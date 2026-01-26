@@ -2,8 +2,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/repositories/api.repository.dart';
+import 'package:openapi/api.dart' hide AlbumUserRole;
 // ignore: import_rule_openapi
-import 'package:openapi/api.dart';
+import 'package:openapi/api.dart' as api;
 
 final driftAlbumApiRepositoryProvider = Provider(
   (ref) => DriftAlbumApiRepository(ref.watch(apiServiceProvider).albumsApi),
@@ -86,6 +87,27 @@ class DriftAlbumApiRepository extends ApiRepository {
     final albumUsers = userIds.map((userId) => AlbumUserAddDto(userId: userId)).toList();
     final response = await checkNull(_api.addUsersToAlbum(albumId, AddUsersDto(albumUsers: albumUsers)));
     return response.toRemoteAlbum();
+  }
+
+  Future<AlbumResponseDto> addUsersWithRole(
+    String albumId,
+    Iterable<({String userId, AlbumUserRole role})> users,
+  ) async {
+    final albumUsers = users
+        .map(
+          (user) => AlbumUserAddDto(
+            userId: user.userId,
+            role: user.role == AlbumUserRole.editor ? api.AlbumUserRole.editor : api.AlbumUserRole.viewer,
+          ),
+        )
+        .toList();
+    final response = await checkNull(_api.addUsersToAlbum(albumId, AddUsersDto(albumUsers: albumUsers)));
+    return response;
+  }
+
+  Future<void> updateUserRole(String albumId, String userId, AlbumUserRole role) async {
+    final userRole = role == AlbumUserRole.editor ? api.AlbumUserRole.editor : api.AlbumUserRole.viewer;
+    await _api.updateAlbumUser(albumId, userId, UpdateAlbumUserDto(role: userRole));
   }
 
   Future<void> removeUser(String albumId, {required String userId}) async {

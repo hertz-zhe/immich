@@ -69,19 +69,21 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
   }
 
   Future<void> addUsers(BuildContext context) async {
-    final newUsers = await context.pushRoute<List<String>>(DriftUserSelectionRoute(album: _album));
+    final usersWithRole = await context.pushRoute<List<({String userId, AlbumUserRole role})>>(
+      DriftUserSelectionRoute(album: _album),
+    );
 
-    if (newUsers == null || newUsers.isEmpty) {
+    if (usersWithRole == null || usersWithRole.isEmpty) {
       return;
     }
 
     try {
-      await ref.read(remoteAlbumProvider.notifier).addUsers(_album.id, newUsers);
+      await ref.read(remoteAlbumProvider.notifier).addUsersWithRole(albumId: _album.id, users: usersWithRole);
 
-      if (newUsers.isNotEmpty) {
+      if (usersWithRole.isNotEmpty) {
         ImmichToast.show(
           context: context,
-          msg: "users_added_to_album_count".t(context: context, args: {'count': newUsers.length}),
+          msg: "users_added_to_album_count".t(context: context, args: {'count': usersWithRole.length}),
           toastType: ToastType.success,
         );
       }

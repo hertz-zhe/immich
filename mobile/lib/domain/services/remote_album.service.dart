@@ -121,6 +121,10 @@ class RemoteAlbumService {
     return _repository.getSharedUsers(albumId);
   }
 
+  Future<List<(UserDto, AlbumUserRole)>> getSharedUsersWithRole(String albumId) {
+    return _repository.getSharedUsersWithRole(albumId);
+  }
+
   Future<AlbumUserRole?> getUserRole(String albumId, String userId) {
     return _repository.getUserRole(albumId, userId);
   }
@@ -147,6 +151,19 @@ class RemoteAlbumService {
     await _albumApiRepository.addUsers(albumId, userIds);
 
     return _repository.addUsers(albumId, userIds);
+  }
+
+  Future<void> addUsersWithRole({
+    required String albumId,
+    required List<({String userId, AlbumUserRole role})> users,
+  }) async {
+    await _albumApiRepository.addUsersWithRole(albumId, users);
+    return _repository.addUsersWithRole(albumId, users);
+  }
+
+  Future<void> updateUserRole(String albumId, String userId, AlbumUserRole role) async {
+    await _albumApiRepository.updateUserRole(albumId, userId, role);
+    await _repository.updateUserRole(albumId, userId, role);
   }
 
   Future<void> removeUser(String albumId, {required String userId}) async {

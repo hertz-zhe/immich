@@ -193,32 +193,40 @@ class DriftRemoteAlbumRepository extends DriftDatabaseRepository {
   }
 
   Future<List<UserDto>> getSharedUsers(String albumId) async {
+    return (await getSharedUsersWithRole(albumId)).map((e) => e.$1).toList();
+  }
+
+  Future<List<(UserDto, AlbumUserRole)>> getSharedUsersWithRole(String albumId) async {
+    // ..是Dart语言中的级联操作符
     final albumUserRows = await (_db.select(
       _db.remoteAlbumUserEntity,
     )..where((row) => row.albumId.equals(albumId))).get();
-
     if (albumUserRows.isEmpty) {
       return [];
     }
-
+    // 类似python中的字典推导式
+    final userRoleMap = {for (final row in albumUserRows) row.userId: row.role};
     final userIds = albumUserRows.map((row) => row.userId);
-
-    return (_db.select(_db.userEntity)..where((row) => row.id.isIn(userIds)))
+    final users = await (_db.select(_db.userEntity)..where((row) => row.id.isIn(userIds))).get();
+    return users
         .map(
-          (user) => UserDto(
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            memoryEnabled: true,
-            inTimeline: false,
-            isPartnerSharedBy: false,
-            isPartnerSharedWith: false,
-            profileChangedAt: user.profileChangedAt,
-            hasProfileImage: user.hasProfileImage,
-            avatarColor: user.avatarColor,
+          (user) => (
+            UserDto(
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              memoryEnabled: true,
+              inTimeline: false,
+              isPartnerSharedBy: false,
+              isPartnerSharedWith: false,
+              profileChangedAt: user.profileChangedAt,
+              hasProfileImage: user.hasProfileImage,
+              avatarColor: user.avatarColor,
+            ),
+            userRoleMap[user.id]!,
           ),
         )
-        .get();
+        .toList();
   }
 
   Future<AlbumUserRole?> getUserRole(String albumId, String userId) async {
@@ -262,6 +270,24 @@ class DriftRemoteAlbumRepository extends DriftDatabaseRepository {
     return _db.batch((batch) {
       batch.insertAll(_db.remoteAlbumUserEntity, albumUsers);
     });
+  }
+
+  Future<void> addUsersWithRole(String albumId, Iterable<({String userId, AlbumUserRole role})> users) {
+    final albumUsers = users
+        .map(
+          (user) => RemoteAlbumUserEntityCompanion(
+            albumId: Value(albumId),
+            userId: Value(user.userId),
+            role: Value(user.role),
+          ),
+        )
+        .toList();
+    return _db.batch((batch) => batch.insertAll(_db.remoteAlbumUserEntity, albumUsers));
+  }
+
+  Future<void> updateUserRole(String albumId, String userId, AlbumUserRole role) async {
+    await (_db.remoteAlbumUserEntity.update()..where((row) => row.albumId.equals(albumId) & row.userId.equals(userId)))
+        .write(RemoteAlbumUserEntityCompanion(role: Value(role)));
   }
 
   Future<void> removeUser(String albumId, {required String userId}) {
